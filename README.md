@@ -36,6 +36,7 @@ A responsive Flask web application that helps farmers and agricultural users ide
 │   ├── styles.css              # Shared stylesheet
 │   └── images/
 │       ├── cropcare-logo.svg   # Navbar brand logo
+│       ├── favicon.svg         # Browser tab favicon
 │       ├── watermelon.jpg      # Watermelon crop card image
 │       └── placeholder.svg     # Fallback crop image
 └── templates/

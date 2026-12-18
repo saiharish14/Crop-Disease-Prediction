@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, jsonify, redirect, url_for, flash
+from flask import Flask, render_template, request, jsonify, redirect, url_for, flash, send_from_directory
 from flask_wtf.csrf import CSRFProtect, generate_csrf
 from dotenv import load_dotenv
 import numpy as np
@@ -65,6 +65,14 @@ except Exception as e:
 OPENWEATHER_API_KEY = os.environ.get('OPENWEATHER_API_KEY', '').strip()
 
 # Routes
+@app.route('/favicon.ico')
+def favicon():
+    return send_from_directory(
+        os.path.join(app.root_path, 'static', 'images'),
+        'favicon.svg',
+        mimetype='image/svg+xml'
+    )
+
 @app.route('/')
 def home():
     return render_template('index.html')
