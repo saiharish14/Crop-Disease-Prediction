@@ -1,16 +1,14 @@
-from flask import Flask, render_template, request, jsonify, redirect, url_for
+from flask import Flask, render_template, request, jsonify, redirect, url_for, flash
 from flask_wtf.csrf import CSRFProtect, generate_csrf
 from dotenv import load_dotenv
 import numpy as np
 import pandas as pd
 import pickle
 import os
+import re
 from train import ensure_model
-import json
 import requests
-from datetime import datetime
-from flask import flash
-from crop_symptoms_data import CROP_SYMPTOMS, CROP_DISEASES, CROP_DISEASES
+from crop_symptoms_data import CROP_SYMPTOMS, CROP_DISEASES
 
 
 load_dotenv()
@@ -40,25 +38,18 @@ SCALER_PATH = os.path.join(os.path.dirname(__file__), 'scaler.pkl')
 CROP_DATA_PATH = os.path.join(os.path.dirname(__file__), 'data', 'crop_data.csv')
 PINCODE_SOIL_MAP_PATH = os.path.join(os.path.dirname(__file__), 'data', 'pincode_soil_map.csv')
 
-# Check if required files exist
-if not os.path.exists(MODEL_PATH) or not os.path.exists(SCALER_PATH):
-    raise FileNotFoundError("Model or scaler file not found. Please ensure model.pkl and scaler.pkl exist.")
-
+# Load optional ML artifacts without blocking startup if regeneration is needed
+model = None
+scaler = None
 try:
+    if not os.path.exists(MODEL_PATH) or not os.path.exists(SCALER_PATH):
+        ensure_model(force=True)
     with open(MODEL_PATH, 'rb') as f:
         model = pickle.load(f)
-
     with open(SCALER_PATH, 'rb') as f:
         scaler = pickle.load(f)
-
-except Exception:
-    ensure_model(force=True)
-
-    with open(MODEL_PATH, 'rb') as f:
-        model = pickle.load(f)
-
-    with open(SCALER_PATH, 'rb') as f:
-        scaler = pickle.load(f)
+except Exception as e:
+    print(f"[WARNING] Could not load model/scaler artifacts: {str(e)}")
 
 # Load crop data
 try:
@@ -332,6 +323,9 @@ def get_weather_data(district, season=''):
     if not district:
         return {'success': False, 'error': 'No district provided'}
     
+    # Normalize season for fallback calculations
+    season = (season or '').lower()
+
     # Default fallback values based on season
     fallback_values = {
         'temperature': 28.0,  # Default average temperature
@@ -369,7 +363,7 @@ def get_weather_data(district, season=''):
         
         # Try direct geocoding first
         geocode_url = (
-            f'http://api.openweathermap.org/geo/1.0/direct?'
+            f'https://api.openweathermap.org/geo/1.0/direct?'
             f'q={requests.utils.quote(normalized_district)},IN&'
             f'limit=1&appid={OPENWEATHER_API_KEY}'
         )
@@ -383,7 +377,7 @@ def get_weather_data(district, season=''):
                     lat = location_data[0].get('lat')
                     lon = location_data[0].get('lon')
                     
-                    if lat and lon:
+                    if lat is not None and lon is not None:
                         # Get weather data using coordinates
                         weather_url = (
                             f'https://api.openweathermap.org/data/2.5/weather?'
@@ -399,10 +393,13 @@ def get_weather_data(district, season=''):
                             temperature = main_data.get('temp', fallback_values['temperature'])
                             humidity = main_data.get('humidity', fallback_values['humidity'])
                             
-                            # Get rainfall (1h) if available, otherwise use fallback
+                            # Get rainfall (1h or 3h) if available, otherwise use fallback
                             rainfall = fallback_values['rainfall']
-                            if 'rain' in weather_data and '1h' in weather_data['rain']:
-                                rainfall = float(weather_data['rain']['1h'])
+                            rain_info = weather_data.get('rain', {})
+                            if '1h' in rain_info:
+                                rainfall = float(rain_info['1h'])
+                            elif '3h' in rain_info:
+                                rainfall = float(rain_info['3h'])
                             
                             return {
                                 'success': True,
@@ -467,15 +464,20 @@ def predict_disease():
             }), 400
 
         # Get required fields with proper validation
-        crop_name = data.get('crop_name')
-        pincode = data.get('pincode')
-        season = data.get('season')
-        
-        # Convert numeric fields with proper error handling
+        crop_name = (data.get('crop_name') or '').strip()
+        pincode = str(data.get('pincode') or '').strip()
+        season = (data.get('season') or '').strip()
+
+        def parse_float_field(val, default=0.0):
+            if val is None or (isinstance(val, str) and val.strip() == ''):
+                return default
+            return float(val)
+
+        # Convert numeric fields with proper error handling (neutral defaults if omitted/blank)
         try:
-            temperature = float(data.get('temperature', 0))
-            rainfall = float(data.get('rainfall', 0))
-            humidity = float(data.get('humidity', 0))
+            temperature = parse_float_field(data.get('temperature'), 25.0)
+            rainfall = parse_float_field(data.get('rainfall'), 0.0)
+            humidity = parse_float_field(data.get('humidity'), 65.0)
         except (ValueError, TypeError):
             return jsonify({
                 'success': False,
@@ -490,18 +492,21 @@ def predict_disease():
             }), 400
 
         # Prefer district/soil_type from incoming data; otherwise derive from pincode
-        soil_type = data.get('soil_type') or 'Unknown'
-        district = data.get('district') or 'Unknown'
-        if (soil_type == 'Unknown' or district == 'Unknown') and pincode:
+        soil_type = (data.get('soil_type') or '').strip() or 'Unknown'
+        district = (data.get('district') or '').strip() or 'Unknown'
+        if (soil_type == 'Unknown' or district == 'Unknown') and pincode and not pincode_soil_df.empty:
             try:
-                soil_data = pincode_soil_df[pincode_soil_df['pincode'] == str(pincode)].iloc[0]
-                soil_type = soil_data.get('soil_type', soil_type)
-                district = soil_data.get('district', district)
+                pin_series = pincode_soil_df['pincode'].astype(str).str.strip()
+                matched_rows = pincode_soil_df[pin_series == pincode]
+                if not matched_rows.empty:
+                    soil_data = matched_rows.iloc[0]
+                    soil_type = soil_data.get('soil_type', soil_type)
+                    district = soil_data.get('district', district)
             except Exception:
                 pass
 
         # Observed symptoms (for debugging/logic we keep variable named observed_symptoms)
-        observed_symptoms = data.get('symptoms', '') or ''
+        observed_symptoms = (data.get('symptoms') or '').strip()
 
         # Debug print of all key input fields
         print("[DEBUG] /predict input:", {
@@ -522,8 +527,8 @@ def predict_disease():
             soil_type=soil_type,
             temperature=temperature,
             rainfall=rainfall,
-            symptoms=observed_symptoms,  # Symptoms are optional
-            humidity=humidity  # Add humidity for prediction
+            symptoms=observed_symptoms,
+            humidity=humidity
         )
 
         # Prepare and return response
@@ -547,62 +552,18 @@ def predict_disease():
             'success': False,
             'error': f'Error processing request: {str(e)}'
         }), 500
-        symptoms = request.form.get('symptoms', '').lower()
-        
-        # Get soil type from pincode
-        soil_type = 'Unknown'
-        district = 'Unknown'
-        if pincode:
-            try:
-                soil_data = pincode_soil_df[pincode_soil_df['pincode'] == str(pincode)].iloc[0]
-                soil_type = soil_data.get('soil_type', 'Unknown')
-                district = soil_data.get('district', 'Unknown')
-            except:
-                pass
-        
-        # Simple rule-based prediction (replace with actual model prediction)
-        disease, confidence, is_healthy = predict_disease_rules(
-            crop_name=crop_name,
-            season=season,
-            soil_type=soil_type,
-            temperature=temperature,
-            rainfall=rainfall,
-            symptoms=symptoms,
-            humidity=None  # Humidity not available in this code path
-        )
-        
-        # Prepare response
-        result = {
-            'success': True,
-            'crop': crop_name,
-            'district': district,
-            'pincode': pincode,
-            'soil_type': soil_type,
-            'season': season,
-            'disease': disease,
-            'confidence': f"{confidence}%",
-            'is_healthy': is_healthy,
-            'advice': get_disease_advice(disease, crop_name)
-        }
-        
-        return render_template('form.html', 
-                             form_data=request.form,
-                             result=result,
-                             pincodes=pincode_soil_df[['pincode', 'district']].drop_duplicates().to_dict('records'),
-                             pincode_soil_df=pincode_soil_df.to_dict('records'))
-        
-    except Exception as e:
-        print(f"Error in predict_disease: {str(e)}")
-        flash(f"An error occurred: {str(e)}", 'error')
-        return redirect(url_for('disease_form'))
+
+def _has_keyword(text, keyword):
+    """Match keyword using word boundaries so 'rot' does not match 'chlorotic'."""
+    return re.search(rf'(?<!\w){re.escape(keyword)}(?!\w)', text) is not None
 
 def predict_disease_rules(crop_name, season, soil_type, temperature, rainfall, symptoms, humidity=None):
-    """Rule-based disease prediction based on symptoms and crop-specific diseases"""
-    
+    """Rule-based disease prediction based on symptoms and crop-specific diseases."""
+
     # Normalize inputs
     symptoms_lower = (symptoms or '').lower().strip()
     crop_name_lower = (crop_name or '').lower().strip()
-    
+
     # If no symptoms provided, check if environmental conditions suggest disease risk
     if not symptoms_lower:
         if temperature > 35 and rainfall > 100:
@@ -611,99 +572,88 @@ def predict_disease_rules(crop_name, season, soil_type, temperature, rainfall, s
             return 'High Risk: Temperature Stress', 60, False
         else:
             return 'Healthy', 90, True
-    
-    # Get crop-specific diseases for matching
+
+    # Get crop-specific diseases for matching (normalize hyphens and common aliases)
     crop_diseases = []
     try:
-        # Normalize crop name for lookup (handle hyphens, spaces)
+        alias_map = {'corn': 'maize'}
         crop_normalized = crop_name_lower.replace('-', ' ')
+        crop_normalized = alias_map.get(crop_normalized, crop_normalized)
         for name, diseases in CROP_DISEASES.items():
             if name.lower().replace('-', ' ') == crop_normalized:
                 crop_diseases = diseases
                 break
     except Exception:
         pass
-    
-    # Comprehensive disease keyword detection
+
+    # Ordered from specific phrases to general keywords within each category
     disease_keywords = {
-        # Blight diseases
-        'blight': ['blight', 'ascochyta', 'alternaria', 'early blight', 'late blight', 'gummy stem blight'],
-        # Rot diseases
-        'rot': ['rot', 'seed rot', 'seedling rot', 'collar rot', 'boll rot', 'root rot', 'stem rot', 'charcoal rot'],
-        # Mildew diseases
-        'mildew': ['mildew', 'powdery mildew', 'downy mildew'],
-        # Wilt diseases
-        'wilt': ['wilt', 'fusarium wilt', 'bacterial wilt'],
-        # Rust diseases
-        'rust': ['rust', 'leaf rust', 'stem rust', 'white rust'],
-        # Spot diseases
-        'spot': ['spot', 'leaf spot', 'angular leaf spot', 'bacterial spot', 'target spot', 'brown leaf spots'],
-        # Yellowing/Chlorosis
-        'yellowing': ['yellow', 'yellowing', 'yellow patches', 'chlorosis', 'yellowing leaves'],
-        # Mold/Fungal
-        'mold': ['mold', 'grey mold', 'gray mold', 'grain mold', 'botrytis gray mold', 'botrytis grey mold'],
-        # Virus
-        'virus': ['virus', 'mosaic virus', 'viral'],
-        # Bacterial
-        'bacterial': ['bacterial', 'bacterial blight', 'bacterial spot'],
-        # Seed/Seedling issues
-        'seedling': ['seedling', 'seed rot', 'seedling blight', 'seedling blights', 'seedling disease'],
-        # Anthracnose
+        'sclerotinia': ['sclerotinia stem rot', 'sclerotinia'],
         'anthracnose': ['anthracnose'],
-        # Stripe/Blotch
-        'stripe_blotch': ['stripe', 'blotch', 'net blotch', 'barley stripe'],
-        # Sclerotinia
-        'sclerotinia': ['sclerotinia', 'sclerotinia stem rot'],
-        # Wilted/Wilting
-        'wilting': ['wilted', 'wilting', 'wilted leaves'],
+        'stripe_blotch': ['net blotch', 'barley stripe', 'blotch', 'stripe'],
+        'seedling': ['seedling blights', 'seedling blight', 'seedling disease', 'seed rot', 'seedling'],
+        'bacterial': ['bacterial blight', 'bacterial spot', 'bacterial'],
+        'virus': ['mosaic virus', 'viral', 'virus'],
+        'mildew': ['powdery mildew', 'downy mildew', 'mildew'],
+        'wilt': ['fusarium wilt', 'bacterial wilt', 'wilt'],
+        'rust': ['white rust', 'leaf rust', 'stem rust', 'rust'],
+        'mold': ['botrytis gray mold', 'botrytis grey mold', 'grain mold', 'grey mold', 'gray mold', 'mold'],
+        'blight': ['gummy stem blight', 'ascochyta blight', 'alternaria blight', 'early blight', 'late blight', 'ascochyta', 'alternaria', 'blights', 'blight'],
+        'rot': ['collar rot', 'charcoal rot', 'boll rot', 'seedling rot', 'seed rot', 'root rot', 'stem rot', 'rot'],
+        'spot': ['angular leaf spot', 'brown leaf spots', 'brown leaf spot', 'bacterial spot', 'target spot', 'leaf spots', 'leaf spot', 'spots', 'spot'],
+        'yellowing': ['yellow patches on leaves', 'yellowing leaves', 'yellow patches', 'chlorosis', 'chlorotic', 'yellowing', 'yellow'],
+        'wilting': ['wilted leaves', 'wilting', 'wilted'],
     }
-    
-    # Check symptoms against disease keywords (priority order)
-    detected_diseases = []
-    confidence_scores = []
-    
+
+    disease_name_map = {
+        'blight': 'Blight Disease',
+        'rot': 'Rot Disease',
+        'mildew': 'Mildew Disease',
+        'wilt': 'Wilt Disease',
+        'rust': 'Rust Disease',
+        'spot': 'Leaf Spot Disease',
+        'yellowing': 'Yellowing Disease / Nutrient Deficiency',
+        'mold': 'Mold / Fungal Infection',
+        'virus': 'Viral Disease',
+        'bacterial': 'Bacterial Disease',
+        'seedling': 'Seedling Disease',
+        'anthracnose': 'Anthracnose',
+        'stripe_blotch': 'Stripe/Blotch Disease',
+        'sclerotinia': 'Sclerotinia Stem Rot',
+        'wilting': 'Wilting Disease',
+    }
+
+    # Score candidate matches by (confidence, matched_keyword_length) so specific phrases win
+    candidates = []
     for disease_type, keywords in disease_keywords.items():
-        for keyword in keywords:
-            if keyword in symptoms_lower:
-                # Try to match with crop-specific disease names
-                matched_disease = None
-                for crop_disease in crop_diseases:
-                    if keyword in crop_disease.lower():
-                        matched_disease = crop_disease
-                        break
-                
-                if matched_disease:
-                    detected_diseases.append(matched_disease)
-                    confidence_scores.append(85)
-                else:
-                    # Generic disease name based on keyword
-                    disease_name_map = {
-                        'blight': 'Blight Disease',
-                        'rot': 'Rot Disease',
-                        'mildew': 'Mildew Disease',
-                        'wilt': 'Wilt Disease',
-                        'rust': 'Rust Disease',
-                        'spot': 'Leaf Spot Disease',
-                        'yellowing': 'Yellowing Disease / Nutrient Deficiency',
-                        'mold': 'Mold / Fungal Infection',
-                        'virus': 'Viral Disease',
-                        'bacterial': 'Bacterial Disease',
-                        'seedling': 'Seedling Disease',
-                        'anthracnose': 'Anthracnose',
-                        'stripe_blotch': 'Stripe/Blotch Disease',
-                        'sclerotinia': 'Sclerotinia Stem Rot',
-                        'wilting': 'Wilting Disease',
-                    }
-                    detected_diseases.append(disease_name_map.get(disease_type, 'Disease Detected'))
-                    confidence_scores.append(75)
-                break  # Found a match, move to next check
-    
-    # If diseases detected, return the first one with highest confidence
-    if detected_diseases:
-        # Get the disease with highest confidence
-        max_idx = confidence_scores.index(max(confidence_scores))
-        return detected_diseases[max_idx], confidence_scores[max_idx], False
-    
+        sorted_keywords = sorted(keywords, key=len, reverse=True)
+        matched_kws = [kw for kw in sorted_keywords if _has_keyword(symptoms_lower, kw)]
+        if not matched_kws:
+            continue
+
+        best_kw = matched_kws[0]
+        matched_disease = None
+        matched_len = len(best_kw)
+
+        # First look for a crop-specific disease matching the longest keyword
+        for kw in matched_kws:
+            for crop_disease in crop_diseases:
+                if _has_keyword(crop_disease.lower(), kw):
+                    matched_disease = crop_disease
+                    matched_len = len(kw)
+                    break
+            if matched_disease:
+                break
+
+        if matched_disease:
+            candidates.append((85, matched_len, matched_disease))
+        else:
+            candidates.append((75, matched_len, disease_name_map.get(disease_type, 'Disease Detected')))
+
+    if candidates:
+        best_confidence, _, best_disease = max(candidates, key=lambda item: (item[0], item[1]))
+        return best_disease, best_confidence, False
+
     # Check environmental conditions as secondary indicator
     if temperature > 30 and rainfall > 100:
         return 'Fungal Infection (Environmental Risk)', 70, False
@@ -711,100 +661,107 @@ def predict_disease_rules(crop_name, season, soil_type, temperature, rainfall, s
         return 'Temperature Stress', 65, False
     elif humidity and humidity > 85:
         return 'High Humidity Risk - Fungal Disease Possible', 60, False
-    
+
     # If no disease indicators found, return healthy
     return 'Healthy', 90, True
 
 def get_disease_advice(disease, crop_name):
     """Get treatment advice based on disease"""
+    crop_display = (crop_name or 'crop').replace('-', ' ')
     advice = {
         # Blight diseases
-        'Blight Disease': f'Apply fungicides containing chlorothalonil or mancozeb. Remove and destroy infected {crop_name} plants. Improve air circulation and reduce humidity.',
-        'Late Blight': f'Apply fungicides containing chlorothalonil or mancozeb. Remove and destroy infected {crop_name} plants. Improve air circulation.',
-        'Ascochyta blight': f'Apply fungicides like azoxystrobin or tebuconazole. Remove infected plant debris. Practice crop rotation for {crop_name}.',
-        'Alternaria blight': f'Apply fungicides containing mancozeb or chlorothalonil. Remove infected leaves. Ensure proper spacing for {crop_name} plants.',
-        'Gummy stem blight': f'Apply fungicides like thiophanate-methyl. Remove and destroy infected plant parts. Improve ventilation for {crop_name}.',
+        'Blight Disease': f'Apply fungicides containing chlorothalonil or mancozeb. Remove and destroy infected {crop_display} plants. Improve air circulation and reduce humidity.',
+        'Early Blight': f'Apply fungicides containing chlorothalonil or mancozeb at early symptom onset. Remove lower infected {crop_display} leaves and avoid overhead irrigation.',
+        'Late Blight': f'Apply fungicides containing chlorothalonil or mancozeb. Remove and destroy infected {crop_display} plants. Improve air circulation.',
+        'Ascochyta blight': f'Apply fungicides like azoxystrobin or tebuconazole. Remove infected plant debris. Practice crop rotation for {crop_display}.',
+        'Alternaria blight': f'Apply fungicides containing mancozeb or chlorothalonil. Remove infected leaves. Ensure proper spacing for {crop_display} plants.',
+        'Gummy stem blight': f'Apply fungicides like thiophanate-methyl. Remove and destroy infected plant parts. Improve ventilation for {crop_display}.',
         
         # Rot diseases
-        'Rot Disease': f'Apply appropriate fungicides. Remove infected plant parts immediately. Improve drainage and avoid overwatering {crop_name}.',
-        'Seed rot': f'Use treated seeds with fungicides. Ensure proper seed storage conditions. Practice seed treatment before planting {crop_name}.',
-        'Seedling rot': f'Apply seed treatment fungicides. Ensure well-drained soil. Avoid overwatering {crop_name} seedlings.',
-        'Collar rot': f'Apply fungicides like carbendazim. Remove infected plants. Improve soil drainage for {crop_name}.',
-        'Boll rot': f'Apply fungicides and remove infected bolls. Improve air circulation. Harvest {crop_name} promptly when mature.',
-        'Charcoal rot': f'Apply fungicides and practice crop rotation. Ensure proper irrigation. Remove infected {crop_name} plants.',
+        'Rot Disease': f'Apply appropriate fungicides. Remove infected plant parts immediately. Improve drainage and avoid overwatering {crop_display}.',
+        'Seed rot': f'Use treated seeds with fungicides. Ensure proper seed storage conditions. Practice seed treatment before planting {crop_display}.',
+        'Seedling rot': f'Apply seed treatment fungicides. Ensure well-drained soil. Avoid overwatering {crop_display} seedlings.',
+        'Collar rot': f'Apply fungicides like carbendazim. Remove infected plants. Improve soil drainage for {crop_display}.',
+        'Boll rot': f'Apply fungicides and remove infected bolls. Improve air circulation. Harvest {crop_display} promptly when mature.',
+        'Charcoal rot': f'Apply fungicides and practice crop rotation. Ensure proper irrigation. Remove infected {crop_display} plants.',
         
         # Mildew diseases
-        'Mildew Disease': f'Apply fungicides containing sulfur, myclobutanil, or tebuconazole. Improve air circulation. Water at base, not leaves for {crop_name}.',
-        'Powdery mildew': f'Apply fungicides like sulfur or myclobutanil. Improve air circulation. Remove infected leaves from {crop_name}.',
-        'Downy mildew': f'Apply fungicides containing mancozeb or metalaxyl. Improve drainage and reduce humidity for {crop_name}.',
+        'Mildew Disease': f'Apply fungicides containing sulfur, myclobutanil, or tebuconazole. Improve air circulation. Water at base, not leaves for {crop_display}.',
+        'Powdery mildew': f'Apply fungicides like sulfur or myclobutanil. Improve air circulation. Remove infected leaves from {crop_display}.',
+        'Downy mildew': f'Apply fungicides containing mancozeb or metalaxyl. Improve drainage and reduce humidity for {crop_display}.',
         
         # Wilt diseases
-        'Wilt Disease': f'Apply fungicides like benomyl or thiophanate-methyl. Remove infected plants. Practice crop rotation for {crop_name}.',
-        'Fusarium wilt': f'Apply fungicides and use resistant varieties. Remove infected plants. Practice crop rotation for {crop_name}.',
-        'Bacterial wilt': f'Use copper-based bactericides. Remove infected plants. Practice crop rotation. Avoid overhead watering for {crop_name}.',
+        'Wilt Disease': f'Apply fungicides like benomyl or thiophanate-methyl. Remove infected plants. Practice crop rotation for {crop_display}.',
+        'Fusarium wilt': f'Apply fungicides and use resistant varieties. Remove infected plants. Practice crop rotation for {crop_display}.',
+        'Bacterial wilt': f'Use copper-based bactericides. Remove infected plants. Practice crop rotation. Avoid overhead watering for {crop_display}.',
         
         # Rust diseases
-        'Rust Disease': f'Apply fungicides containing myclobutanil or tebuconazole. Remove and destroy infected leaves from {crop_name}.',
-        'Leaf rust': f'Apply fungicides like propiconazole. Remove infected leaves. Ensure proper spacing for {crop_name}.',
-        'Stem rust': f'Apply fungicides and remove infected plant parts. Use resistant varieties of {crop_name}.',
-        'White rust': f'Apply fungicides containing mancozeb. Remove infected leaves. Improve air circulation for {crop_name}.',
+        'Rust Disease': f'Apply fungicides containing myclobutanil or tebuconazole. Remove and destroy infected leaves from {crop_display}.',
+        'Leaf rust': f'Apply fungicides like propiconazole. Remove infected leaves. Ensure proper spacing for {crop_display}.',
+        'Stem rust': f'Apply fungicides and remove infected plant parts. Use resistant varieties of {crop_display}.',
+        'White rust': f'Apply fungicides containing mancozeb. Remove infected leaves. Improve air circulation for {crop_display}.',
         
         # Spot diseases
-        'Leaf Spot Disease': f'Apply fungicides like chlorothalonil or mancozeb. Remove infected leaves. Avoid overhead watering for {crop_name}.',
-        'Bacterial Spot': f'Use copper-based bactericides. Practice crop rotation. Avoid overhead watering for {crop_name}.',
-        'Brown leaf spots': f'Apply fungicides. Remove infected leaves. Improve air circulation and reduce humidity for {crop_name}.',
-        'Angular leaf spot': f'Apply copper-based fungicides. Remove infected leaves. Practice crop rotation for {crop_name}.',
+        'Leaf Spot Disease': f'Apply fungicides like chlorothalonil or mancozeb. Remove infected leaves. Avoid overhead watering for {crop_display}.',
+        'Bacterial Spot': f'Use copper-based bactericides. Practice crop rotation. Avoid overhead watering for {crop_display}.',
+        'Brown leaf spots': f'Apply fungicides. Remove infected leaves. Improve air circulation and reduce humidity for {crop_display}.',
+        'Angular leaf spot': f'Apply copper-based fungicides. Remove infected leaves. Practice crop rotation for {crop_display}.',
         
         # Yellowing/Chlorosis
-        'Yellowing Disease / Nutrient Deficiency': f'Check soil pH and nutrient levels. Apply appropriate fertilizers. May indicate nitrogen deficiency in {crop_name}. Consider soil testing.',
-        'Yellowing leaves': f'Check for nutrient deficiencies (especially nitrogen). Apply balanced fertilizer. Check for root diseases in {crop_name}.',
-        'Yellow patches on leaves': f'Apply appropriate fertilizers. Check for nutrient deficiencies. May indicate disease in {crop_name} - consult expert.',
+        'Yellowing Disease / Nutrient Deficiency': f'Check soil pH and nutrient levels. Apply appropriate fertilizers. May indicate nitrogen deficiency in {crop_display}. Consider soil testing.',
+        'Yellowing leaves': f'Check for nutrient deficiencies (especially nitrogen). Apply balanced fertilizer. Check for root diseases in {crop_display}.',
+        'Yellow patches on leaves': f'Apply appropriate fertilizers. Check for nutrient deficiencies. May indicate disease in {crop_display} - consult expert.',
         
         # Mold/Fungal
-        'Mold / Fungal Infection': f'Apply appropriate fungicide. Ensure proper spacing between {crop_name} plants. Water at the base, not the leaves.',
-        'Grain mold': f'Apply fungicides before harvest. Ensure proper drying of {crop_name} grains. Store in dry conditions.',
-        'Botrytis gray mold': f'Apply fungicides like iprodione. Remove infected plant parts. Improve air circulation for {crop_name}.',
+        'Mold / Fungal Infection': f'Apply appropriate fungicide. Ensure proper spacing between {crop_display} plants. Water at the base, not the leaves.',
+        'Grain mold': f'Apply fungicides before harvest. Ensure proper drying of {crop_display} grains. Store in dry conditions.',
+        'Botrytis gray mold': f'Apply fungicides like iprodione. Remove infected plant parts. Improve air circulation for {crop_display}.',
         
         # Virus
-        'Viral Disease': f'Remove and destroy infected plants immediately. Control insect vectors. Use virus-free seeds for {crop_name}.',
-        'Mosaic virus': f'Remove infected plants. Control aphids and other vectors. Use virus-free seeds for {crop_name}.',
+        'Viral Disease': f'Remove and destroy infected plants immediately. Control insect vectors. Use virus-free seeds for {crop_display}.',
+        'Mosaic virus': f'Remove infected plants. Control aphids and other vectors. Use virus-free seeds for {crop_display}.',
         
         # Bacterial
-        'Bacterial Disease': f'Use copper-based bactericides. Remove infected plant parts. Practice crop rotation for {crop_name}.',
-        'Bacterial Blight': f'Apply copper-based bactericides. Remove infected leaves. Avoid overhead watering for {crop_name}.',
+        'Bacterial Disease': f'Use copper-based bactericides. Remove infected plant parts. Practice crop rotation for {crop_display}.',
+        'Bacterial Blight': f'Apply copper-based bactericides. Remove infected leaves. Avoid overhead watering for {crop_display}.',
         
         # Seedling issues
-        'Seedling Disease': f'Use treated seeds with fungicides. Ensure proper seed storage. Practice good seedbed management for {crop_name}.',
-        'Seedling blight': f'Apply seed treatment fungicides. Ensure well-drained soil. Avoid overwatering {crop_name} seedlings.',
+        'Seedling Disease': f'Use treated seeds with fungicides. Ensure proper seed storage. Practice good seedbed management for {crop_display}.',
+        'Seedling blight': f'Apply seed treatment fungicides. Ensure well-drained soil. Avoid overwatering {crop_display} seedlings.',
         
         # Specific diseases
-        'Anthracnose': f'Apply fungicides like chlorothalonil or mancozeb. Remove infected plant parts. Improve air circulation for {crop_name}.',
-        'Net Blotch': f'Apply fungicides like propiconazole. Remove infected leaves. Practice crop rotation for {crop_name}.',
-        'Barley Stripe': f'Use treated seeds with fungicides. Practice crop rotation. Remove infected plants for {crop_name}.',
-        'Sclerotinia Stem Rot': f'Apply fungicides like carbendazim. Remove infected plants. Improve air circulation for {crop_name}.',
-        'Wilting Disease': f'Check for root diseases. Apply appropriate fungicides. Improve soil drainage for {crop_name}.',
+        'Anthracnose': f'Apply fungicides like chlorothalonil or mancozeb. Remove infected plant parts. Improve air circulation for {crop_display}.',
+        'Net Blotch': f'Apply fungicides like propiconazole. Remove infected leaves. Practice crop rotation for {crop_display}.',
+        'Barley Stripe': f'Use treated seeds with fungicides. Practice crop rotation. Remove infected plants for {crop_display}.',
+        'Sclerotinia Stem Rot': f'Apply fungicides like carbendazim. Remove infected plants. Improve air circulation for {crop_display}.',
+        'Wilting Disease': f'Check for root diseases. Apply appropriate fungicides. Improve soil drainage for {crop_display}.',
+        'A mix of fungal, bacterial, and viral infections': f'Remove severely infected {crop_display} plants, improve field sanitation and drainage, control insect vectors, and consult a local agronomist before applying targeted fungicides or bactericides.',
         
         # Environmental
-        'Fungal Infection (Environmental Risk)': f'Apply appropriate fungicide. Ensure proper spacing between {crop_name} plants. Water at the base, not the leaves.',
-        'High Risk: Environmental Stress': f'Monitor {crop_name} plants closely. Apply preventive fungicides. Ensure proper irrigation and drainage.',
-        'Temperature Stress': f'Provide shade or protection from extreme temperatures. Ensure adequate irrigation for {crop_name}. Monitor for secondary infections.',
-        'High Humidity Risk - Fungal Disease Possible': f'Improve air circulation. Apply preventive fungicides. Reduce humidity around {crop_name} plants.',
+        'Fungal Infection (Environmental Risk)': f'Apply appropriate fungicide. Ensure proper spacing between {crop_display} plants. Water at the base, not the leaves.',
+        'High Risk: Environmental Stress': f'Monitor {crop_display} plants closely. Apply preventive fungicides. Ensure proper irrigation and drainage.',
+        'Temperature Stress': f'Provide shade or protection from extreme temperatures. Ensure adequate irrigation for {crop_display}. Monitor for secondary infections.',
+        'High Humidity Risk - Fungal Disease Possible': f'Improve air circulation. Apply preventive fungicides. Reduce humidity around {crop_display} plants.',
         
         # Healthy
-        'Healthy': f'Your {crop_name} plants appear healthy. Continue good agricultural practices and monitor regularly.',
+        'Healthy': f'Your {crop_display} plants appear healthy. Continue good agricultural practices and monitor regularly.',
     }
-    
-    # Try exact match first
-    if disease in advice:
-        return advice[disease]
-    
+
+    disease_lower = (disease or '').lower()
+    advice_lower = {k.lower(): v for k, v in advice.items()}
+
+    # Try case-insensitive exact match first
+    if disease_lower in advice_lower:
+        return advice_lower[disease_lower]
+
     # Try partial match for crop-specific diseases
     for key, value in advice.items():
-        if disease.lower() in key.lower() or key.lower() in disease.lower():
+        key_lower = key.lower()
+        if disease_lower in key_lower or key_lower in disease_lower:
             return value
-    
+
     # Default advice
-    return f'Consult with a local agricultural expert for specific treatment recommendations for {disease} in {crop_name} plants.'
+    return f'Consult with a local agricultural expert for specific treatment recommendations for {disease} in {crop_display} plants.'
 
 # Run the app
 if __name__ == '__main__':

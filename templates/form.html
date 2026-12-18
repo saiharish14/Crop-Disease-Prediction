@@ -3,11 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Disease Prediction - {{ crop|default('Crop') }} | CropCare</title>
+    <title>Disease Prediction - {{ (crop.replace('-', ' ')|title) if crop else 'Crop' }} | CropCare</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
     <style>
@@ -82,7 +82,7 @@
 .select2-container .select2-selection--single {
     display: block;
     width: 100%;
-    padding: 1rem 1.2rem;        /* Increased vertical padding */
+    padding: 0.85rem 1.2rem;        /* Increased vertical padding */
     font-size: 1.05rem;
     font-weight: 400;
     line-height: 1.6;
@@ -94,6 +94,10 @@
     transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
     height: auto;                /* IMPORTANT → Allows taller input */
     min-height: 3.2rem;          /* Sets required height */
+}
+
+.form-select {
+    padding-right: 2.5rem;
 }
 
         
@@ -126,7 +130,6 @@
         }
         
         .form-control.is-invalid, .was-validated .form-control:invalid,
-        .form-select.is-invalid, .was-validated .form-select:invalid,
         .select2-container--default.select2-container--focus .select2-selection--single.is-invalid {
             border-color: #dc3545;
             padding-right: calc(1.5em + 0.75rem);
@@ -136,8 +139,7 @@
             background-size: calc(0.75em + 0.375rem) calc(0.75em + 0.375rem);
         }
         
-        .form-control.is-valid, .was-validated .form-control:valid,
-        .form-select.is-valid, .was-validated .form-select:valid {
+        .form-control.is-valid, .was-validated .form-control:valid {
             border-color: #198754;
             padding-right: calc(1.5em + 0.75rem);
             background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3e%3cpath fill='%23198754' d='M2.3 6.73L.6 4.53c-.4-1.04.46-1.4 1.1-.8l1.1 1.4 3.4-3.8c.6-.63 1.6-.27 1.2.7l-4 4.6c-.43.5-.8.4-1.1.1z'/%3e%3c/svg%3e");
@@ -306,9 +308,17 @@
             .d-grid.d-md-flex,
             .d-flex.gap-2,
             .d-flex.justify-content-between.align-items-center {
+                display: flex !important;
                 flex-direction: column !important;
                 align-items: stretch !important;
+                gap: 0.65rem !important;
                 width: 100%;
+            }
+
+            #diseaseForm .btn,
+            #resultCard .btn {
+                width: 100%;
+                margin-bottom: 0;
             }
 
             .input-group {
@@ -390,13 +400,13 @@
         <div class="col-lg-8">
             <div class="card shadow-sm border-0">
                 <div class="card-header bg-white py-3">
-                    <h1 class="h4 mb-0">{{ crop|default('Crop') }} Disease Prediction</h1>
+                    <h1 class="h4 mb-0">{{ (crop.replace('-', ' ')|title) if crop else 'Crop' }} Disease Prediction</h1>
                     <p class="text-muted mb-0">Fill in the details below to get an accurate disease diagnosis</p>
                 </div>
                 <div class="card-body p-4">
-                    <!-- Error Message -->
+                    <!-- Status / Error Message -->
                     <div id="error-message" class="alert alert-danger d-none" role="alert">
-                        <i class="fas fa-exclamation-triangle me-2"></i>
+                        <i id="error-icon" class="fas fa-exclamation-triangle me-2"></i>
                         <span id="error-text"></span>
                     </div>
 
@@ -407,19 +417,44 @@
                     </div>
 
                     <!-- Main Form -->
-                    <form id="diseaseForm" novalidate onsubmit="event.preventDefault(); submitForm();">
+                    <form id="diseaseForm" novalidate>
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="crop" id="cropName" value="{{ crop }}">
 
-                        <!-- 1. Selected Crop (read-only) -->
+                        <!-- 1. Selected Crop -->
                         <div class="mb-4">
-                            <label class="form-label fw-semibold">Selected Crop</label>
+                            <label for="cropSelect" class="form-label fw-semibold">Selected Crop{% if not crop %} <span class="text-danger">*</span>{% endif %}</label>
+                            {% if crop %}
                             <div class="input-group">
                                 <span class="input-group-text bg-light">
                                     <i class="fas fa-leaf text-success"></i>
                                 </span>
-                                <input type="text" class="form-control bg-light" value="{{ crop|title }}" readonly>
+                                <input type="text" class="form-control bg-light" id="cropDisplay" value="{{ crop.replace('-', ' ')|title }}" readonly>
                             </div>
+                            {% else %}
+                            <select class="form-select" id="cropSelect" required>
+                                <option value="" selected disabled>Select a crop</option>
+                                <option value="rice">Rice</option>
+                                <option value="maize">Maize</option>
+                                <option value="cotton">Cotton</option>
+                                <option value="soybean">Soybean</option>
+                                <option value="groundnut">Groundnut</option>
+                                <option value="sorghum">Sorghum</option>
+                                <option value="wheat">Wheat</option>
+                                <option value="barley">Barley</option>
+                                <option value="chickpea">Chickpea</option>
+                                <option value="mustard">Mustard</option>
+                                <option value="peas">Peas</option>
+                                <option value="linseed">Linseed</option>
+                                <option value="watermelon">Watermelon</option>
+                                <option value="muskmelon">Muskmelon</option>
+                                <option value="cucumber">Cucumber</option>
+                                <option value="bitter-gourd">Bitter Gourd</option>
+                                <option value="pumpkin">Pumpkin</option>
+                                <option value="ridge-gourd">Ridge Gourd</option>
+                            </select>
+                            <div class="invalid-feedback">Please select a crop.</div>
+                            {% endif %}
                         </div>
 
                         <!-- 2. Growing Season (dropdown) -->
@@ -674,1008 +709,496 @@
         <p class="mb-0">&copy; 2023 CropCare. All rights reserved.</p>
     </footer>
     <!-- Loading Overlay -->
-<div class="position-fixed top-0 start-0 w-100 h-100 bg-dark bg-opacity-50 d-none justify-content-center align-items-center" id="loadingOverlay" style="z-index: 9999;">
-    <div class="spinner-border text-primary" role="status">
-        <span class="visually-hidden">Loading...</span>
-    </div>
-</div>
-
-<!-- Result Modal -->
-<div class="modal fade" id="resultModal" tabindex="-1" aria-labelledby="resultModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header bg-primary text-white">
-                <h5 class="modal-title" id="resultModalLabel">Disease Prediction Result</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body">
-                <div class="text-center mb-4">
-                    <div class="mb-3">
-                        <i class="fas fa-diagnoses fa-4x text-primary mb-3"></i>
-                        <h3 id="diseaseName" class="mb-2">-</h3>
-                        <p class="text-muted">Confidence: <span id="confidence" class="badge bg-success">-</span></p>
-                    </div>
-                </div>
-                
-                <div class="row mb-4">
-                    <div class="col-md-6 mb-3">
-                        <div class="card h-100 border-0 shadow-sm">
-                            <div class="card-body">
-                                <h6 class="card-title text-muted mb-3">
-                                    <i class="fas fa-map-marker-alt text-primary me-2"></i>Location Details
-                                </h6>
-                                <ul class="list-group list-group-flush">
-                                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                                        <span>District:</span>
-                                        <span class="fw-medium" id="districtResult">-</span>
-                                    </li>
-                                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                                        <span>Soil Type:</span>
-                                        <span class="fw-medium" id="soilTypeResult">-</span>
-                                    </li>
-                                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                                        <span>Season:</span>
-                                        <span class="fw-medium" id="seasonResult">-</span>
-                                    </li>
-                                </ul>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="col-md-6">
-                        <div class="card h-100 border-0 shadow-sm">
-                            <div class="card-body">
-                                <h6 class="card-title text-muted mb-3">
-                                    <i class="fas fa-cloud-sun text-info me-2"></i>Weather Conditions
-                                </h6>
-                                <ul class="list-group list-group-flush">
-                                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                                        <span>Temperature:</span>
-                                        <span class="fw-medium" id="tempResult">- °C</span>
-                                    </li>
-                                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                                        <span>Humidity:</span>
-                                        <span class="fw-medium" id="humidityResult">- %</span>
-                                    </li>
-                                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
-                                        <span>Rainfall:</span>
-                                        <span class="fw-medium" id="rainfallResult">- mm</span>
-                                    </li>
-                                </ul>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                
-                <div class="card border-0 shadow-sm mb-4">
-                    <div class="card-body">
-                        <h6 class="card-title text-muted mb-3">
-                            <i class="fas fa-clipboard-check text-success me-2"></i>Recommended Actions
-                        </h6>
-                        <div id="advice" class="advice-content">
-                            <p class="mb-0">-</p>
-                        </div>
-                    </div>
-                </div>
-                
-                <div class="alert alert-info" role="alert">
-                    <i class="fas fa-info-circle me-2"></i>
-                    For best results, consult with an agricultural expert for confirmation and personalized advice.
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
-                    <i class="fas fa-times me-2"></i>Close
-                </button>
-                <button type="button" class="btn btn-primary" onclick="window.print()">
-                    <i class="fas fa-print me-2"></i>Print Report
-                </button>
-            </div>
+    <div class="position-fixed top-0 start-0 w-100 h-100 bg-dark bg-opacity-50 d-none justify-content-center align-items-center loading-overlay" id="loadingOverlay" style="z-index: 9999;">
+        <div class="spinner-border text-light" role="status">
+            <span class="visually-hidden">Loading...</span>
         </div>
     </div>
-</div>
 
 <!-- Bootstrap Bundle with Popper -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <!-- Custom Scripts -->
 <script>
-    // Global variables
     let currentPincode = '';
     let currentSeason = '';
-    
-    // Initialize the form when document is ready
+    let alertTimeoutId = null;
+
+    const cropSeasonMap = {
+        'rice': 'Kharif',
+        'maize': 'Kharif',
+        'cotton': 'Kharif',
+        'soybean': 'Kharif',
+        'groundnut': 'Kharif',
+        'sorghum': 'Kharif',
+        'wheat': 'Rabi',
+        'barley': 'Rabi',
+        'chickpea': 'Rabi',
+        'mustard': 'Rabi',
+        'peas': 'Rabi',
+        'linseed': 'Rabi',
+        'watermelon': 'Zaid',
+        'muskmelon': 'Zaid',
+        'cucumber': 'Zaid',
+        'bitter gourd': 'Zaid',
+        'bitter-gourd': 'Zaid',
+        'pumpkin': 'Zaid',
+        'ridge gourd': 'Zaid',
+        'ridge-gourd': 'Zaid'
+    };
+
     $(document).ready(function() {
         initializeForm();
         setupEventListeners();
+
+        const urlParams = new URLSearchParams(window.location.search);
+        const urlCrop = urlParams.get('crop');
+        if (urlCrop) {
+            $('#cropName').val(urlCrop);
+            autoSelectSeason();
+        }
+
+        updateSymptomsReference();
+        updateDiseasesReference();
+
+        const initialPincode = $('#pincode').val();
+        if (initialPincode) {
+            currentPincode = initialPincode;
+            updateSoilType(initialPincode);
+        }
     });
-    
-    // Initialize form elements
+
     function initializeForm() {
-        // Initialize Select2 for pincode dropdown
-        $('#pincode').select2({
-            placeholder: 'Select a pincode',
-            allowClear: true,
-            width: '100%'
-        });
-        
-        // Initialize tooltips
-        $('[data-bs-toggle="tooltip"]').tooltip();
-    }
-    
-    // Setup event listeners
-    function setupEventListeners() {
-        // Pincode change event
-        const pincodeSelect = $('#pincode');
-        
-        // Initialize Select2 if not already initialized
-        if (!pincodeSelect.hasClass('select2-hidden-accessible')) {
-            pincodeSelect.select2({
+        const $pincode = $('#pincode');
+        if (!$pincode.hasClass('select2-hidden-accessible')) {
+            $pincode.select2({
                 placeholder: 'Select a pincode',
                 allowClear: true,
                 width: '100%'
             });
         }
+        $('[data-bs-toggle="tooltip"]').tooltip();
+    }
 
-        pincodeSelect.on('change', function() {
+    function autoSelectSeason() {
+        const cropName = $('#cropName').val();
+        if (!cropName) return;
+
+        const cropLower = cropName.toLowerCase().trim();
+        let season = cropSeasonMap[cropLower] || cropSeasonMap[cropLower.replace(/-/g, ' ')];
+        if (season) {
+            currentSeason = season;
+            $('#season').val(season);
+        }
+    }
+
+    function setupEventListeners() {
+        $('#cropSelect').on('change', function() {
+            const selectedCrop = $(this).val() || '';
+            $('#cropName').val(selectedCrop);
+            autoSelectSeason();
+            updateSymptomsReference();
+            updateDiseasesReference();
+            if (currentPincode) {
+                updateSoilType(currentPincode);
+            }
+        });
+
+        $('#pincode').on('change', function() {
             const pincode = $(this).val();
-            currentPincode = pincode;
+            currentPincode = pincode || '';
             if (pincode) {
-                updateLocationAndWeather(pincode);
+                updateSoilType(pincode);
             } else {
                 resetLocationFields();
                 resetWeatherFields();
             }
         });
-        
-        // Season change event
-        const seasonSelect = $('#season');
-        seasonSelect.on('change', function() {
-            currentSeason = $(this).val();
+
+        $('#season').on('change', function() {
+            currentSeason = $(this).val() || '';
             if (currentPincode) {
-                updateLocationAndWeather(currentPincode);
-            } else if (pincodeSelect.val()) {
-                // If pincode is selected but currentPincode isn't set
-                currentPincode = pincodeSelect.val();
-                updateLocationAndWeather(currentPincode);
+                updateSoilType(currentPincode);
             }
         });
-        
-        // Form submit handler
+
         $('#diseaseForm').on('submit', function(e) {
             e.preventDefault();
             submitForm();
         });
-        
-        // Reset button handlers
+
         $('#resetBtn, #resetFormBtn').on('click', function(e) {
             e.preventDefault();
             resetForm();
         });
-        
-        // Print button handler
-        $('.print-btn, #printBtn').on('click', function() {
-            window.print();
+
+        $('input[required], select[required], textarea[required]').on('input change', function() {
+            const $this = $(this);
+            if (this.checkValidity()) {
+                $this.removeClass('is-invalid').addClass('is-valid');
+            } else {
+                $this.removeClass('is-valid');
+                if ($this.is(':focus') || $this.val() !== '') {
+                    $this.addClass('is-invalid');
+                }
+            }
+        });
+
+        $('input[required], select[required], textarea[required]').on('blur', function() {
+            const $this = $(this);
+            if (!$this.val()) {
+                $this.removeClass('is-valid').addClass('is-invalid');
+            }
         });
     }
-    
-    // Update location and weather information
-    function updateLocationAndWeather(pincode) {
+
+    function updateSoilType(pincode) {
         if (!pincode) {
             resetLocationFields();
             resetWeatherFields();
             return;
         }
-        
-        showLoading(true);
-        
-        // Make AJAX call to get location and weather data
+
+        const season = $('#season').val() || currentSeason || '';
+        $('#pincode').removeClass('is-invalid');
+
         $.ajax({
             url: '{{ url_for("get_location") }}',
             method: 'GET',
-            data: {
-                pincode: pincode,
-                season: currentSeason || 'Kharif' // Default to Kharif if not selected
-            },
+            data: { pincode: pincode, season: season },
             dataType: 'json',
             success: function(response) {
                 if (response.success) {
-                    // Update district and soil type
-                    if (response.district) {
-                        $('#district').val(response.district);
-                        $('#districtResult').text(response.district);
-                    } else {
-                        $('#district, #districtResult').val('');
+                    $('#district').val(response.district || 'Not available');
+                    $('#soilType').val(response.soil_type || 'Not available');
+
+                    if (response.temperature !== undefined && response.temperature !== null) {
+                        $('#temperature').val(parseFloat(response.temperature).toFixed(1));
                     }
-                    
-                    if (response.soil_type) {
-                        $('#soilType').val(response.soil_type);
-                        $('#soilTypeResult').text(response.soil_type);
-                    } else {
-                        $('#soilType, #soilTypeResult').val('');
+                    if (response.humidity !== undefined && response.humidity !== null) {
+                        $('#humidity').val(parseInt(response.humidity, 10));
                     }
-                    
-                    // Update weather information
-                    if (response.weather) {
-                        const weather = response.weather;
-                        
-                        // Update temperature
-                        if (weather.temperature !== undefined) {
-                            $('#temperature').val(weather.temperature.toFixed(1));
-                            $('#tempResult').text(weather.temperature.toFixed(1) + ' °C');
-                        } else {
-                            $('#temperature, #tempResult').val('');
-                        }
-                        
-                        // Update humidity
-                        if (weather.humidity !== undefined) {
-                            $('#humidity').val(weather.humidity);
-                            $('#humidityResult').text(weather.humidity + ' %');
-                        } else {
-                            $('#humidity, #humidityResult').val('');
-                        }
-                        
-                        // Update rainfall
-                        if (weather.rainfall !== undefined) {
-                            $('#rainfall').val(weather.rainfall.toFixed(1));
-                            $('#rainfallResult').text(weather.rainfall.toFixed(1) + ' mm');
-                        } else {
-                            $('#rainfall, #rainfallResult').val('');
-                        }
-                    } else {
-                        resetWeatherFields();
+                    if (response.rainfall !== undefined && response.rainfall !== null) {
+                        $('#rainfall').val(parseFloat(response.rainfall).toFixed(1));
                     }
-                    
-                    // Update season in results
-                    if (currentSeason) {
-                        $('#seasonResult').text(currentSeason);
+                    $('#temperature, #humidity, #rainfall').prop('readonly', true);
+
+                    if (response.warning) {
+                        showWarning(response.warning);
                     } else {
-                        $('#seasonResult').text('-');
+                        showSuccess('Location and weather data updated successfully');
                     }
-                    
-                    showMessage('success', 'Location and weather data updated successfully');
                 } else {
-                    showMessage('error', response.message || 'Failed to fetch location data');
-                    resetLocationFields();
-                    resetWeatherFields();
+                    if (response.error === 'pincode_not_found') {
+                        $('#pincode').addClass('is-invalid');
+                        resetLocationFields();
+                        resetWeatherFields();
+                        showError(response.message || 'Pincode not found in our database');
+                    } else {
+                        showError(response.message || response.error || 'Failed to fetch location data');
+                    }
                 }
             },
-            error: function(xhr, status, error) {
-                console.error('Error fetching location data:', error);
-                showMessage('error', 'Failed to fetch location data. Please try again.');
+            error: function(xhr) {
+                let errorMsg = 'Error connecting to server';
+                if (xhr.responseJSON && (xhr.responseJSON.message || xhr.responseJSON.error)) {
+                    errorMsg = xhr.responseJSON.message || xhr.responseJSON.error;
+                } else if (xhr.statusText) {
+                    errorMsg += `: ${xhr.statusText}`;
+                }
+                showError(errorMsg);
                 resetLocationFields();
                 resetWeatherFields();
-            },
-            complete: function() {
-                showLoading(false);
             }
         });
     }
-    
-    // Submit form data
-    function submitForm() {
-        // Validate form
-        const form = document.getElementById('diseaseForm');
-        if (!form.checkValidity()) {
-            form.classList.add('was-validated');
-            return;
-        }
-        
-        showLoading(true);
-        
-        // Get form data
-        const formData = new FormData(form);
-        
-        // Submit form data
-        fetch('{{ url_for("predict_disease") }}', {
-            method: 'POST',
-            body: formData,
-            headers: {
-                'X-Requested-With': 'XMLHttpRequest'
-            }
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                displayResults(data);
-            } else {
-                throw new Error(data.message || 'Failed to get prediction');
-            }
-        })
-        .catch(error => {
-            console.error('Error:', error);
-            showMessage('error', error.message || 'An error occurred. Please try again.');
-        })
-        .finally(() => {
-            showLoading(false);
-        });
-    }
-    
-    // Display prediction results
-    function displayResults(data) {
-        // Update modal with prediction results
-        if (data.disease) {
-            $('#diseaseName').text(data.disease);
-        }
-        
-        if (data.confidence) {
-            $('#confidence').text(data.confidence + '%');
-        }
-        
-        if (data.advice) {
-            // Format advice as list items if it contains multiple points
-            const adviceItems = data.advice.split('\n').filter(item => item.trim() !== '');
-            const formattedAdvice = adviceItems.length > 1 
-                ? '<ul class="mb-0">' + adviceItems.map(item => `<li>${item}</li>`).join('') + '</ul>'
-                : `<p class="mb-0">${data.advice}</p>`;
-            
-            $('#advice').html(formattedAdvice);
-        }
-        
-        // Show the modal
-        const resultModal = new bootstrap.Modal(document.getElementById('resultModal'));
-        resultModal.show();
-    }
-    
-    // Reset form fields
-    function resetForm() {
-        // Reset form elements
-        document.getElementById('diseaseForm').reset();
-        
-        // Reset Select2 dropdowns
-        $('#pincode').val(null).trigger('change');
-        
-        // Clear read-only fields
-        resetLocationFields();
-        resetWeatherFields();
-        
-        // Remove validation classes
-        $('.needs-validation').removeClass('was-validated');
-        
-        // Clear any messages
-        $('.alert').addClass('d-none');
-    }
-    
-    // Reset location fields
+
     function resetLocationFields() {
         $('#district, #soilType').val('');
         $('#districtResult, #soilTypeResult, #seasonResult').text('-');
-        currentPincode = '';
     }
-    
-    // Reset weather fields
+
     function resetWeatherFields() {
-        $('#temperature, #humidity, #rainfall').val('');
-        $('#tempResult, #humidityResult, #rainfallResult').text('-');
+        $('#temperature, #humidity, #rainfall').val('').prop('readonly', false);
+        $('#tempResult').text('- °C');
+        $('#humidityResult').text('- %');
+        $('#rainfallResult').text('- mm');
+    }
+
+    function resetForm() {
+        const form = document.getElementById('diseaseForm');
+        form.reset();
+        form.classList.remove('was-validated');
+        $('input, select, textarea').removeClass('is-valid is-invalid');
+
+        currentPincode = '';
         currentSeason = '';
-    }
-    
-    // Show/hide loading state
-    function showLoading(show) {
-        if (show) {
-            $('#loadingOverlay').removeClass('d-none').addClass('d-flex');
-            $('#submitBtn').prop('disabled', true);
-            $('#submitSpinner').removeClass('d-none');
+        $('#pincode').val(null).trigger('change');
+        resetLocationFields();
+        resetWeatherFields();
+
+        const urlCrop = new URLSearchParams(window.location.search).get('crop') || '';
+        $('#cropName').val(urlCrop);
+        if (urlCrop) {
+            autoSelectSeason();
         } else {
-            $('#loadingOverlay').removeClass('d-flex').addClass('d-none');
-            $('#submitBtn').prop('disabled', false);
-            $('#submitSpinner').addClass('d-none');
+            $('#cropSelect').val('');
+            clearSymptomsReference();
         }
+
+        hideAlerts();
+        $('#resultCard').hide();
+
+        $('html, body').animate({ scrollTop: 0 }, 'fast');
     }
-    
-    // Show success/error message
-    function showMessage(type, message) {
-        // Hide all alerts first
-        $('.alert').addClass('d-none');
-        
-        if (type === 'success') {
-            $('#success-message').removeClass('d-none');
-            $('#success-text').text(message);
+
+    function toggleReferenceBoxVisibility() {
+        const hasSymptoms = $('#symptomsReferenceList li').length > 0;
+        const hasDiseases = $('#diseasesReferenceList li').length > 0;
+        if (hasSymptoms || hasDiseases) {
+            $('#symptomsReferenceBox').show();
         } else {
-            $('#error-message').removeClass('d-none');
-            $('#error-text').text(message);
-        }
-        
-        // Auto-hide after 5 seconds
-        setTimeout(() => {
-            $('.alert').fadeOut(500, function() {
-                $(this).addClass('d-none').show();
-            });
-        }, 5000);
-    }
-        // Reset form function
-        function resetForm() {
-            // Reset form elements
-            document.getElementById('diseaseForm').reset();
-            
-            // Reset Select2 dropdowns
-            $('#pincode').val(null).trigger('change');
-            
-            // Clear read-only fields
-            resetLocationFields();
-            resetWeatherFields();
-            
-            // Remove validation classes
-            $('.needs-validation').removeClass('was-validated');
-            
-            // Clear any messages
-            $('.alert').addClass('d-none');
-            
-            // Hide result card if visible
-            $('#resultCard').hide();
-            
-            // Scroll to top of form
-            $('html, body').animate({
-                scrollTop: $('.form-header').offset().top - 20
-            }, 'fast');
-        }
-
-        // Initialize when document is ready
-        $(document).ready(function() {
-            console.log('Document ready, initializing form...');
-            
-            // Initialize form elements and event listeners
-            initializeForm();
-            setupEventListeners();
-            
-            // Set current timestamp
-            const now = new Date();
-            $('#timestamp').text(now.toLocaleString());
-            
-            // Crop to Season mapping
-            const cropSeasonMap = {
-                // Kharif crops (June - October)
-                'rice': 'Kharif',
-                'maize': 'Kharif',
-                'cotton': 'Kharif',
-                'soybean': 'Kharif',
-                'groundnut': 'Kharif',
-                'sorghum': 'Kharif',
-                // Rabi crops (October - March)
-                'wheat': 'Rabi',
-                'barley': 'Rabi',
-                'chickpea': 'Rabi',
-                'mustard': 'Rabi',
-                'peas': 'Rabi',
-                'linseed': 'Rabi',
-                // Zaid crops (March - June)
-                'watermelon': 'Zaid',
-                'muskmelon': 'Zaid',
-                'cucumber': 'Zaid',
-                'bitter gourd': 'Zaid',
-                'bitter-gourd': 'Zaid',  // Handle hyphenated version from URL
-                'pumpkin': 'Zaid',
-                'ridge gourd': 'Zaid',
-                'ridge-gourd': 'Zaid'    // Handle hyphenated version from URL
-            };
-            
-            // Function to auto-select season based on crop
-            function autoSelectSeason() {
-                const cropName = $('#cropName').val();
-                if (cropName) {
-                    const cropLower = cropName.toLowerCase().trim();
-                    // Try exact match first, then try replacing hyphens with spaces
-                    let season = cropSeasonMap[cropLower];
-                    if (!season) {
-                        const cropWithSpaces = cropLower.replace(/-/g, ' ');
-                        season = cropSeasonMap[cropWithSpaces];
-                    }
-                    if (season) {
-                        $('#season').val(season).trigger('change');
-                        console.log(`Auto-selected season "${season}" for crop "${cropName}"`);
-                    } else {
-                        console.log(`No season mapping found for crop "${cropName}"`);
-                    }
-                }
-            }
-            
-            // Auto-fill crop name in the form if provided in URL
-            const urlParams = new URLSearchParams(window.location.search);
-            const cropName = urlParams.get('crop');
-            if (cropName) {
-                $('#cropName').val(cropName);
-                // Auto-select season based on crop
-                autoSelectSeason();
-            }
-            
-            // Load reference symptoms for current crop (if any)
-            updateSymptomsReference();
-            // Load reference diseases for current crop (if any)
-            updateDiseasesReference();
-            
-            // Add click handler for reset button
-            $('#resetBtn, #resetFormBtn').on('click', function(e) {
-                e.preventDefault();
-                resetForm();
-            });
-            
-            // Print report
-            $('.print-btn').on('click', function() {
-                window.print();
-            });
-        });
-
-        
-        // Set up all event listeners
-        function setupEventListeners() {
-            // Real-time validation for required fields
-            $('input[required], select[required], textarea[required]').on('input change', function() {
-                const $this = $(this);
-                const $formGroup = $this.closest('.form-group');
-                
-                if (this.checkValidity()) {
-                    $formGroup.addClass('was-validated');
-                    $this.removeClass('is-invalid').addClass('is-valid');
-                } else {
-                    $this.removeClass('is-valid');
-                    if ($this.is(':focus') || $this.val() !== '') {
-                        $this.addClass('is-invalid');
-                    }
-                }
-            });
-            
-            // Blur validation for better UX
-            $('input[required], select[required], textarea[required]').on('blur', function() {
-                const $this = $(this);
-                if ($this.val() === '') {
-                    $this.removeClass('is-valid').addClass('is-invalid');
-                }
-            });
-            
-            // Handle form reset
-            $('button[type="reset"], #resetBtn, #resetFormBtn').on('click', function() {
-                const form = document.getElementById('diseaseForm');
-                form.classList.remove('was-validated');
-                $('input, select, textarea').removeClass('is-valid is-invalid');
-                resetLocationFields();
-                resetWeatherFields();
-                clearSymptomsReference();
-            });
-            
-            // Handle scroll to top button
-            $(window).on('scroll', function() {
-                const scrollTop = $(this).scrollTop();
-                if (scrollTop > 300) {
-                    $('.back-to-top').fadeIn();
-                } else {
-                    $('.back-to-top').fadeOut();
-                }
-            });
-            
-            $('.back-to-top').on('click', function(e) {
-                e.preventDefault();
-                $('html, body').animate({ scrollTop: 0 }, 'smooth');
-            });
-            
-            // Handle pincode change - use event delegation in case the element is dynamically added
-            $(document).on('change', '#pincode', function() {
-                const pincode = $(this).val();
-                console.log('Pincode changed to:', pincode);
-                if (pincode) {
-                    updateSoilType(pincode);
-                } else {
-                    resetLocationFields();
-                    resetWeatherFields();
-                }
-            });
-            
-            // Also trigger change on page load if pincode is already selected
-            const initialPincode = $('#pincode').val();
-            if (initialPincode) {
-                console.log('Initial pincode found, triggering update:', initialPincode);
-                updateSoilType(initialPincode);
-            }
-        };
-
-        // Update location and weather data based on pincode
-        function updateSoilType(pincode) {
-            console.log('updateSoilType called with pincode:', pincode);
-            if (!pincode) {
-                console.log('No pincode provided, resetting fields');
-                resetLocationFields();
-                resetWeatherFields();
-                return;
-            }
-            
-            // Get the current season for weather data fallback
-            const season = $('#season').val() || '';
-            
-            // Show loading state for all fields that will be updated
-            const fields = $('#district, #soilType, #temperature, #humidity, #rainfall');
-            fields.addClass('loading');
-            
-            // Clear any previous error messages
-            $('#pincode').removeClass('is-invalid');
-            
-            // Call the backend endpoint
-            $.ajax({
-                url: '/get-location',
-                method: 'GET',
-                data: { 
-                    pincode: pincode,
-                    season: season
-                },
-                success: function(response) {
-                    if (response.success) {
-                        // Update district and soil type
-                        $('#district').val(response.district || 'Not available');
-                        $('#soilType').val(response.soil_type || 'Not available');
-                        
-                        // Update weather fields
-                        if (response.temperature !== undefined) {
-                            $('#temperature').val(parseFloat(response.temperature).toFixed(1));
-                            $('#humidity').val(parseInt(response.humidity));
-                            $('#rainfall').val(parseFloat(response.rainfall).toFixed(1));
-                            
-                            // Make fields read-only
-                            $('#temperature, #humidity, #rainfall').prop('readonly', true);
-                        }
-                        
-                        // Show success message with warning if weather data is not available
-                        if (response.warning) {
-                            showWarning(response.warning);
-                        } else {
-                            showSuccess('Location and weather data updated successfully');
-                        }
-                    } else {
-                        // Handle specific error cases
-                        let errorMessage = 'Failed to fetch location data';
-                        
-                        if (response.error === 'pincode_not_found') {
-                            errorMessage = response.message || 'Pincode not found in our database';
-                            $('#pincode').addClass('is-invalid');
-                            resetLocationFields();
-                            resetWeatherFields();
-                        } else {
-                            // For other errors, still try to update with available data
-                            if (response.district) {
-                                $('#district').val(response.district);
-                            }
-                            if (response.soil_type) {
-                                $('#soilType').val(response.soil_type);
-                            }
-                            
-                            // Set default weather values
-                            $('#temperature').val(response.temperature !== undefined ? parseFloat(response.temperature).toFixed(1) : '25.0');
-                            $('#humidity').val(response.humidity !== undefined ? parseInt(response.humidity) : '60');
-                            $('#rainfall').val(response.rainfall !== undefined ? parseFloat(response.rainfall).toFixed(1) : '0');
-                            
-                            // Make fields read-only
-                            $('#temperature, #humidity, #rainfall').prop('readonly', true);
-                            
-                            showWarning('Using default weather data: ' + (response.error || 'Data not available'));
-                            return; // Skip the error reset below
-                        }
-                        
-                        showError(errorMessage);
-                    }
-                },
-                error: function(xhr) {
-                    let errorMsg = 'Error connecting to server';
-                    if (xhr.responseJSON && xhr.responseJSON.error) {
-                        errorMsg = xhr.responseJSON.error;
-                    } else if (xhr.statusText) {
-                        errorMsg += `: ${xhr.statusText}`;
-                    }
-                    showError(errorMsg);
-                    resetLocationFields();
-                    resetWeatherFields();
-                },
-                complete: function() {
-                    // Remove loading state from all fields
-                    fields.removeClass('loading');
-                }
-            });
-        }
-        
-        // Reset location fields to empty
-        function resetLocationFields() {
-            $('#district, #soilType').val('');
-        }
-
-        // Reset weather fields and make them editable
-        function resetWeatherFields() {
-            const fields = $('#temperature, #humidity, #rainfall');
-            fields.val('');
-            fields.prop('readonly', false);
-        }
-
-        // Show/hide reference box depending on whether we have any data
-        function toggleReferenceBoxVisibility() {
-            const hasSymptoms = $('#symptomsReferenceList li').length > 0;
-            const hasDiseases = $('#diseasesReferenceList li').length > 0;
-            if (hasSymptoms || hasDiseases) {
-                $('#symptomsReferenceBox').show();
-            } else {
-                $('#symptomsReferenceBox').hide();
-            }
-        }
-
-        // Clear symptoms & diseases reference box
-        function clearSymptomsReference() {
-            $('#symptomsReferenceList').empty();
-            $('#diseasesReferenceList').empty();
             $('#symptomsReferenceBox').hide();
         }
+    }
 
-        // Load reference symptoms for the selected crop (for user guidance only)
-        function updateSymptomsReference() {
-            const cropName = $('#cropName').val();
-            if (!cropName) {
-                clearSymptomsReference();
-                return;
-            }
+    function clearSymptomsReference() {
+        $('#symptomsReferenceList').empty();
+        $('#diseasesReferenceList').empty();
+        $('#symptomsReferenceBox').hide();
+    }
 
-            $.ajax({
-                url: `/get-crop-symptoms/${encodeURIComponent(cropName)}`,
-                type: 'GET',
-                success: function(response) {
-                    const symptoms = (response && response.symptoms) ? response.symptoms : [];
-                    const $list = $('#symptomsReferenceList');
-
-                    if (!symptoms.length) {
-                        $list.empty();
-                    } else {
-                        $list.empty();
-                        symptoms.forEach(symptom => {
-                            $list.append(`<li>${symptom}</li>`);
-                        });
-                    }
-
-                    toggleReferenceBoxVisibility();
-                },
-                error: function() {
-                    // On error, just clear symptoms list and re-evaluate visibility
-                    $('#symptomsReferenceList').empty();
-                    toggleReferenceBoxVisibility();
-                }
-            });
+    function updateSymptomsReference() {
+        const cropName = $('#cropName').val();
+        if (!cropName) {
+            clearSymptomsReference();
+            return;
         }
 
-        // Load reference diseases for the selected crop (for user guidance only)
-        function updateDiseasesReference() {
-            const cropName = $('#cropName').val();
-            if (!cropName) {
-                clearSymptomsReference();
-                return;
+        $.ajax({
+            url: `/get-crop-symptoms/${encodeURIComponent(cropName)}`,
+            type: 'GET',
+            success: function(response) {
+                const symptoms = (response && response.symptoms) ? response.symptoms : [];
+                const $list = $('#symptomsReferenceList').empty();
+                symptoms.forEach(symptom => {
+                    $list.append($('<li>').text(symptom));
+                });
+                toggleReferenceBoxVisibility();
+            },
+            error: function() {
+                $('#symptomsReferenceList').empty();
+                toggleReferenceBoxVisibility();
             }
+        });
+    }
 
-            $.ajax({
-                url: `/get-crop-diseases/${encodeURIComponent(cropName)}`,
-                type: 'GET',
-                success: function(response) {
-                    const diseases = (response && response.diseases) ? response.diseases : [];
-                    const $list = $('#diseasesReferenceList');
-
-                    if (!diseases.length) {
-                        $list.empty();
-                    } else {
-                        $list.empty();
-                        diseases.forEach(disease => {
-                            $list.append(`<li>${disease}</li>`);
-                        });
-                    }
-
-                    toggleReferenceBoxVisibility();
-                },
-                error: function() {
-                    $('#diseasesReferenceList').empty();
-                    toggleReferenceBoxVisibility();
-                }
-            });
+    function updateDiseasesReference() {
+        const cropName = $('#cropName').val();
+        if (!cropName) {
+            clearSymptomsReference();
+            return;
         }
 
-        // Submit form data
-        function submitForm() {
-            const form = $('#diseaseForm')[0];
-            const submitBtn = $('#submitBtn');
-            const originalBtnText = submitBtn.html();
-            
-            // Hide any previous error messages
-            $('#error-message').addClass('d-none');
-            
-            // Basic HTML5 validation
-            if (!form.checkValidity()) {
-                form.classList.add('was-validated');
-                const firstInvalid = form.querySelector(':invalid');
-                if (firstInvalid) {
-                    $('html, body').animate({
-                        scrollTop: $(firstInvalid).offset().top - 100
-                    }, 'fast');
-                    firstInvalid.focus();
-                }
-                return false;
+        $.ajax({
+            url: `/get-crop-diseases/${encodeURIComponent(cropName)}`,
+            type: 'GET',
+            success: function(response) {
+                const diseases = (response && response.diseases) ? response.diseases : [];
+                const $list = $('#diseasesReferenceList').empty();
+                diseases.forEach(disease => {
+                    $list.append($('<li>').text(disease));
+                });
+                toggleReferenceBoxVisibility();
+            },
+            error: function() {
+                $('#diseasesReferenceList').empty();
+                toggleReferenceBoxVisibility();
             }
-            
-            // Prevent multiple submissions
-            if (submitBtn.prop('disabled')) {
-                return false;
-            }
-            
-            // Show loading state
-            submitBtn.prop('disabled', true);
-            submitBtn.html('<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span> Processing...');
-            showLoading();
-            
-            // Prepare form data with proper types
-            const formData = {
-                crop_name: $('#cropName').val(),
-                pincode: $('#pincode').val(),
-                season: $('#season').val(),
-                symptoms: $('#symptoms').val() || '',  // Optional field
-                temperature: parseFloat($('#temperature').val()) || 0,
-                humidity: parseFloat($('#humidity').val()) || 0,
-                rainfall: parseFloat($('#rainfall').val()) || 0,
-                soil_type: $('#soilType').val() || 'Unknown',
-                district: $('#district').val() || 'Unknown'
-            };
-            
-            // Get CSRF token
-            const csrfToken = $('input[name="csrf_token"]').val();
-            
-            // Submit form data to the prediction endpoint
-            $.ajax({
-                url: '{{ url_for("predict_disease") }}',
-                type: 'POST',
-                data: JSON.stringify(formData),
-                contentType: 'application/json',
-                headers: {
-                    'X-CSRFToken': csrfToken
-                },
-                success: function(response) {
-                    hideLoading();
-                    submitBtn.html(originalBtnText);
-                    submitBtn.prop('disabled', false);
-                    
-                    if (response.success) {
-                        // Display results
-                        displayResults(response);
-                        
-                        // Show the result card
-                        $('#resultCard').show();
-                        
-                        // Scroll to results
-                        $('html, body').animate({
-                            scrollTop: $('#resultCard').offset().top - 20
-                        }, 'smooth');
-                        
-                        // Show success message
-                        showSuccess('Disease prediction completed successfully!');
-                    } else {
-                        showError(response.error || 'An error occurred while processing your request.');
-                        // Re-enable the submit button on error
-                        submitBtn.prop('disabled', false);
-                        submitBtn.html(originalBtnText);
-                    }
-                },
-                error: function(xhr) {
-                    hideLoading();
-                    submitBtn.html(originalBtnText);
-                    submitBtn.prop('disabled', false);
-                    
-                    let errorMsg = 'An error occurred while processing your request.';
-                    if (xhr.responseJSON && xhr.responseJSON.error) {
-                        errorMsg = xhr.responseJSON.error;
-                    } else if (xhr.status === 0) {
-                        errorMsg = 'Unable to connect to the server. Please check your internet connection.';
-                    } else if (xhr.status === 400) {
-                        errorMsg = 'Invalid request. Please check your input and try again.';
-                    } else if (xhr.status === 500) {
-                        errorMsg = 'A server error occurred. Please try again later.';
-                    } else if (xhr.statusText) {
-                        errorMsg += ' ' + xhr.statusText;
-                    }
-                    showError(errorMsg);
-                },
-                complete: function() {
-                    submitBtn.prop('disabled', false);
-                    submitBtn.html(originalBtnText);
-                    hideLoading();
-                }
-            });
+        });
+    }
+
+    function submitForm() {
+        const form = document.getElementById('diseaseForm');
+        const $submitBtn = $('#submitBtn');
+        const originalBtnHtml = $submitBtn.html();
+
+        hideAlerts();
+
+        if (!$('#cropName').val() && $('#cropSelect').length) {
+            $('#cropName').val($('#cropSelect').val() || '');
         }
-        
-        // Show loading overlay
-        function showLoading() {
-            $('.loading-overlay').css('display', 'flex').hide().fadeIn(200);
+
+        if (!form.checkValidity()) {
+            form.classList.add('was-validated');
+            const firstInvalid = form.querySelector(':invalid');
+            if (firstInvalid) {
+                $('html, body').animate({
+                    scrollTop: $(firstInvalid).offset().top - 100
+                }, 'fast');
+                firstInvalid.focus();
+            }
+            return false;
+        }
+
+        if ($submitBtn.prop('disabled')) {
+            return false;
+        }
+
+        $submitBtn.prop('disabled', true);
+        $submitBtn.html('<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span> Processing...');
+        showLoading(true);
+
+        const parseOptionalNumber = (val, fallback) => {
+            const parsed = parseFloat(val);
+            return Number.isNaN(parsed) ? fallback : parsed;
+        };
+
+        const formData = {
+            crop_name: $('#cropName').val(),
+            pincode: $('#pincode').val(),
+            season: $('#season').val(),
+            symptoms: $('#symptoms').val() || '',
+            temperature: parseOptionalNumber($('#temperature').val(), 0),
+            humidity: parseOptionalNumber($('#humidity').val(), 0),
+            rainfall: parseOptionalNumber($('#rainfall').val(), 0),
+            soil_type: $('#soilType').val() || 'Unknown',
+            district: $('#district').val() || 'Unknown'
+        };
+
+        const csrfToken = $('input[name="csrf_token"]').val();
+
+        $.ajax({
+            url: '{{ url_for("predict_disease") }}',
+            type: 'POST',
+            data: JSON.stringify(formData),
+            contentType: 'application/json',
+            headers: {
+                'X-CSRFToken': csrfToken
+            },
+            success: function(response) {
+                if (response.success) {
+                    displayResults(response);
+                    showSuccess('Disease prediction completed successfully!');
+                } else {
+                    showError(response.error || 'An error occurred while processing your request.');
+                }
+            },
+            error: function(xhr) {
+                let errorMsg = 'An error occurred while processing your request.';
+                if (xhr.responseJSON && xhr.responseJSON.error) {
+                    errorMsg = xhr.responseJSON.error;
+                } else if (xhr.status === 0) {
+                    errorMsg = 'Unable to connect to the server. Please check your connection.';
+                } else if (xhr.status === 400) {
+                    errorMsg = 'Invalid request. Please check your input and try again.';
+                } else if (xhr.status === 500) {
+                    errorMsg = 'A server error occurred. Please try again later.';
+                } else if (xhr.statusText) {
+                    errorMsg += ' ' + xhr.statusText;
+                }
+                showError(errorMsg);
+            },
+            complete: function() {
+                showLoading(false);
+                $submitBtn.prop('disabled', false);
+                $submitBtn.html(originalBtnHtml);
+            }
+        });
+    }
+
+    function showLoading(show) {
+        const $overlay = $('#loadingOverlay');
+        if (show) {
+            $overlay.removeClass('d-none').addClass('d-flex');
             $('body').css('overflow', 'hidden');
-        }
-        
-        // Hide loading overlay
-        function hideLoading() {
-            $('.loading-overlay').fadeOut(200, function() {
-                $(this).hide();
-            });
+        } else {
+            $overlay.removeClass('d-flex').addClass('d-none');
             $('body').css('overflow', '');
         }
+    }
 
-        // Display prediction results
-        function displayResults(data) {
-            console.log('Displaying results:', data); // Debug log
-            
-            if (data) {
-                // Set disease and confidence (handle both direct and nested prediction object)
-                const disease = data.disease || (data.prediction && data.prediction.disease) || 'Unknown';
-                const confidence = data.confidence || (data.prediction && data.prediction.confidence) || '0%';
-                
-                $('#diseaseName').text(disease);
-                $('#confidence').text(confidence);
-                
-                // Set location details
-                $('#districtResult').text(data.district || 'Unknown');
-                $('#soilTypeResult').text(data.soil_type || 'Unknown');
-                $('#seasonResult').text(data.season || 'Unknown');
-                
-                // Set weather details
-                $('#tempResult').text(data.temperature ? data.temperature + ' °C' : '- °C');
-                $('#humidityResult').text(data.humidity ? data.humidity + ' %' : '- %');
-                $('#rainfallResult').text(data.rainfall ? data.rainfall + ' mm' : '- mm');
-                
-                // Format and set advice (handle both direct and nested advice)
-                let advice = data.advice || (data.prediction && data.prediction.advice) || 
-                            'No specific treatment advice available.';
-                
-                // If advice is an object, try to get the advice for the specific crop
-                if (typeof advice === 'object' && data.crop) {
-                    advice = advice[data.crop.toLowerCase()] || 'No specific treatment advice available.';
-                }
-                
-                $('#advice').html(advice.replace(/\n/g, '<br>'));
-                
-                // Show the result card
-                const resultCard = $('#resultCard');
-                resultCard.show();
-                
-                // Scroll to results
-                $('html, body').animate({
-                    scrollTop: resultCard.offset().top - 20
-                }, 'smooth');
+    function displayResults(data) {
+        if (!data) return;
+
+        const disease = data.disease || (data.prediction && data.prediction.disease) || 'Unknown';
+        const confidence = data.confidence || (data.prediction && data.prediction.confidence) || '0%';
+
+        $('#diseaseName').text(disease);
+        $('#confidence').text(confidence);
+
+        $('#districtResult').text(data.district || 'Unknown');
+        $('#soilTypeResult').text(data.soil_type || 'Unknown');
+        $('#seasonResult').text(data.season || 'Unknown');
+
+        const formatMetric = (value, unit) =>
+            (value !== undefined && value !== null && value !== '') ? `${value} ${unit}` : `- ${unit}`;
+
+        $('#tempResult').text(formatMetric(data.temperature, '°C'));
+        $('#humidityResult').text(formatMetric(data.humidity, '%'));
+        $('#rainfallResult').text(formatMetric(data.rainfall, 'mm'));
+
+        let advice = data.advice || (data.prediction && data.prediction.advice) || 'No specific treatment advice available.';
+        if (typeof advice === 'object' && data.crop) {
+            advice = advice[data.crop.toLowerCase()] || 'No specific treatment advice available.';
+        }
+
+        $('#advice').empty().append($('<p class="mb-0">').text(advice));
+
+        const $resultCard = $('#resultCard');
+        $resultCard.show();
+
+        $('html, body').animate({
+            scrollTop: $resultCard.offset().top - 20
+        }, 'smooth');
+    }
+
+    function hideAlerts() {
+        if (alertTimeoutId) {
+            clearTimeout(alertTimeoutId);
+            alertTimeoutId = null;
+        }
+        $('#error-message, #success-message').addClass('d-none');
+    }
+
+    function showStatusBanner(type, message, durationMs) {
+        hideAlerts();
+        if (type === 'success') {
+            $('#success-text').text(message);
+            $('#success-message').removeClass('d-none');
+        } else {
+            const $banner = $('#error-message');
+            const $icon = $('#error-icon');
+            $banner.removeClass('alert-danger alert-warning alert-info alert-success');
+            if (type === 'warning') {
+                $banner.addClass('alert-warning');
+                $icon.attr('class', 'fas fa-info-circle me-2');
             } else {
-                console.error('No data received in displayResults');
+                $banner.addClass('alert-danger');
+                $icon.attr('class', 'fas fa-exclamation-triangle me-2');
             }
+            $('#error-text').text(message);
+            $banner.removeClass('d-none');
         }
 
-        // Show error message
-        function showError(message) {
-            const errorDiv = $('#error-message');
-            $('#error-text').text(message);
-            
-            // Remove any existing alert classes
-            errorDiv.removeClass('alert-success alert-warning alert-info')
-                   .addClass('alert-danger');
-            
-            errorDiv.slideDown();
-            
-            // Hide error after 8 seconds
-            setTimeout(() => {
-                errorDiv.slideUp();
-            }, 8000);
-            
-            // Scroll to error message
-            $('html, body').animate({
-                scrollTop: errorDiv.offset().top - 20
-            }, 'smooth');
+        if (durationMs) {
+            alertTimeoutId = setTimeout(hideAlerts, durationMs);
         }
-        
-        // Show success message
-        function showSuccess(message) {
-            const errorDiv = $('#error-message');
-            $('#error-text').html(`<i class="fas fa-check-circle me-2"></i> ${message}`);
-            
-            // Update styles for success message
-            errorDiv.removeClass('alert-danger alert-warning alert-info')
-                   .addClass('alert-success');
-            
-            errorDiv.slideDown();
-            
-            // Hide message after 5 seconds
-            setTimeout(() => {
-                errorDiv.slideUp();
-            }, 5000);
-            
-            // Scroll to message
-            $('html, body').animate({
-                scrollTop: errorDiv.offset().top - 20
-            }, 'smooth');
-        }
-    </script>
+    }
+
+    function showError(message) {
+        showStatusBanner('error', message, 8000);
+        $('html, body').animate({
+            scrollTop: $('#error-message').offset().top - 20
+        }, 'smooth');
+    }
+
+    function showWarning(message) {
+        showStatusBanner('warning', message, 6000);
+    }
+
+    function showSuccess(message) {
+        showStatusBanner('success', message, 5000);
+    }
+</script>
 </body>
 </html>

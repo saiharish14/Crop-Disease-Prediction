@@ -257,10 +257,12 @@
             display: flex;
             align-items: center;
             padding-left: 12px;
+            width: auto;
+            height: auto;
         }
         
         .navbar .logo img {
-            width: 150px;
+            width: 170px;
             height: auto;
             object-fit: contain;
             transition: all 0.3s ease;
@@ -406,7 +408,7 @@
     <nav class="navbar">
         <div class="container">
             <a href="/" class="logo">
-                <img src="https://cropcare.co.ke/wp-content/uploads/2021/06/cropcare-logo-1-300x94.png" alt="CropCare Logo">
+                <img src="{{ url_for('static', filename='images/cropcare-logo.svg') }}" alt="CropCare Logo">
             </a>
             <button class="menu-toggle" type="button" aria-label="Open navigation menu" onclick="toggleNav()">
                 <i class="fas fa-bars"></i>
@@ -437,7 +439,7 @@
                             <div class="stat-label" style="color: #718096; font-size: 1rem; margin-top: 0.5rem;">Accuracy</div>
                         </div>
                         <div class="stat" style="text-align: left;">
-                            <div class="stat-number" style="font-size: 2.25rem; font-weight: 700; color: #2d3748; line-height: 1.2;">50+</div>
+                            <div class="stat-number" style="font-size: 2.25rem; font-weight: 700; color: #2d3748; line-height: 1.2;">18+</div>
                             <div class="stat-label" style="color: #718096; font-size: 1rem; margin-top: 0.5rem;">Crop Types</div>
                         </div>
                         <div class="stat" style="text-align: left;">
@@ -702,7 +704,7 @@
                     <div class="flip-card-inner">
                         <div class="flip-card-front">
                             <div class="crop-image-container">
-                                <img src="https://www.zaycca.com/cdn/shop/files/3_5df48c9f-93e6-4ef4-81cc-628987c76d89.png?v=1742564566&width=1946" alt="Watermelon">
+                                <img src="{{ url_for('static', filename='images/watermelon.jpg') }}" alt="Watermelon">
                             </div>
                         </div>
                         <div class="flip-card-back">
@@ -813,7 +815,7 @@
         <div class="container" style="max-width: 1200px; margin: 0 auto; padding: 0 1.5rem;">
             <span class="section-tag" style="display: block; text-align: center; color: #4CAF50; font-weight: 600; font-size: 0.9rem; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 1rem;">About Us</span>
             
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; align-items: flex-start;">
+            <div class="about-layout" style="display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; align-items: flex-start;">
                 <!-- Left Column -->
                 <div class="about-content" style="padding-right: 2rem;">
                     <h2 class="section-title" style="font-size: 2.25rem; color: #2d3748; margin-bottom: 1.5rem; line-height: 1.2;">Revolutionizing Agriculture with AI</h2>
@@ -1113,6 +1115,20 @@
             .contact-info {
                 order: 1;
             }
+            .about-layout {
+                grid-template-columns: 1fr !important;
+                gap: 2rem !important;
+            }
+            .about-content {
+                padding-right: 0 !important;
+                text-align: center;
+            }
+            .about-stats {
+                justify-content: center !important;
+            }
+            .features-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            }
         }
 
         @media (max-width: 900px) {
@@ -1169,6 +1185,18 @@
             .section-subtitle {
                 font-size: 0.95rem;
                 padding: 0 0.5rem;
+                text-align: center;
+            }
+
+            .contact-form .form-row {
+                grid-template-columns: 1fr !important;
+                gap: 1rem !important;
+            }
+
+            .footer-links h4::after,
+            .footer-newsletter h4::after {
+                left: 50%;
+                transform: translateX(-50%);
             }
 
             .crops-grid,
@@ -1276,8 +1304,13 @@
                 grid-template-columns: 1fr;
             }
 
-            .crop-grid {
+            .crop-grid,
+            .features-grid {
                 grid-template-columns: 1fr !important;
+            }
+
+            .contact-info {
+                padding: 1.25rem !important;
             }
 
             .flip-card-front {
@@ -1328,7 +1361,7 @@
                     <ul>
                         <li><a href="#home"><i class="fas fa-chevron-right"></i> Home</a></li>
                         <li><a href="#about"><i class="fas fa-chevron-right"></i> About Us</a></li>
-                        <li><a href="#predict"><i class="fas fa-chevron-right"></i> Disease Prediction</a></li>
+                        <li><a href="{{ url_for('disease_form') }}"><i class="fas fa-chevron-right"></i> Disease Prediction</a></li>
                         <li><a href="#contact"><i class="fas fa-chevron-right"></i> Contact Us</a></li>
                     </ul>
                 </div>
@@ -1460,31 +1493,41 @@
     </div>
 
     <script>
-        // Navbar functionality
+        // Navbar functionality & image fallback
         document.addEventListener('DOMContentLoaded', function() {
             const navLinks = document.querySelectorAll('.nav-link');
-            const sections = document.querySelectorAll('section');
+            const sections = document.querySelectorAll('section, header[id]');
             const navLinksContainer = document.getElementById('navLinks');
+            const placeholderSrc = "{{ url_for('static', filename='images/placeholder.svg') }}";
+
+            document.querySelectorAll('.crop-image-container img').forEach(img => {
+                img.addEventListener('error', function() {
+                    if (!this.dataset.fallbackApplied) {
+                        this.dataset.fallbackApplied = 'true';
+                        this.src = placeholderSrc;
+                    }
+                });
+            });
             
             // Smooth scrolling for navigation links
             navLinks.forEach(link => {
-                if (link.getAttribute('href').startsWith('#')) {
+                const href = link.getAttribute('href') || '';
+                if (href.startsWith('#')) {
                     link.addEventListener('click', function(e) {
                         e.preventDefault();
                         const targetId = this.getAttribute('href');
+                        if (targetId === '#') return;
                         const targetSection = document.querySelector(targetId);
                         
                         if (targetSection) {
                             window.scrollTo({
-                                top: targetSection.offsetTop - 80, // Adjust for fixed header
+                                top: targetSection.offsetTop - 80,
                                 behavior: 'smooth'
                             });
                             
-                            // Update active class
-                            navLinks.forEach(link => link.classList.remove('active'));
+                            navLinks.forEach(item => item.classList.remove('active'));
                             this.classList.add('active');
                             
-                            // Close mobile menu if open
                             if (window.innerWidth <= 992) {
                                 closeNav();
                             }
@@ -1495,7 +1538,7 @@
             
             // Scroll-based active link highlighting
             function updateActiveLink() {
-                const scrollPosition = window.scrollY + 100; // Add offset for better UX
+                const scrollPosition = window.scrollY + 120;
                 
                 sections.forEach(section => {
                     const sectionTop = section.offsetTop - 100;
@@ -1512,242 +1555,34 @@
                     }
                 });
                 
-                // Handle home section (top of page)
                 if (window.scrollY < 100) {
                     navLinks.forEach(link => link.classList.remove('active'));
                     document.querySelector('a[href="#home"]')?.classList.add('active');
                 }
             }
             
-            // Mobile menu toggle
             function toggleNav() {
                 navLinksContainer.classList.toggle('active');
             }
-            
             window.toggleNav = toggleNav;
             
             function closeNav() {
                 navLinksContainer.classList.remove('active');
             }
-            
             window.closeNav = closeNav;
             
-            // Close mobile menu when clicking outside
             document.addEventListener('click', function(e) {
                 if (!e.target.closest('.nav-links') && !e.target.closest('.menu-toggle') && window.innerWidth <= 992) {
                     closeNav();
                 }
             });
             
-            
-            // Initial update
             updateActiveLink();
-            
-            // Update on scroll
             window.addEventListener('scroll', updateActiveLink);
-            
-            // Update on window resize
             window.addEventListener('resize', function() {
                 if (window.innerWidth > 992) {
                     closeNav();
                 }
-            });
-        });
-        
-        // Sample crop data with more crops
-        const crops = [
-            {
-                id: 1,
-                name: 'Tomato',
-                category: 'vegetables',
-                image: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSzU97v3b3nKI8xFXT187e9JifKez4BSltglk-3ykLsz62dbrO3zoz1uLHoPFkJyl8mJM0&usqp=CAU',
-                description: 'Tomatoes are widely grown for their edible fruits. They are rich in vitamins A and C and are used in various cuisines worldwide.',
-                temperature: '20-30°C',
-                water: 'Regular watering',
-                sunlight: 'Full sun'
-            },
-            {
-                id: 2,
-                name: 'Wheat',
-                category: 'grains',
-                image: '{{ url_for("static", filename="images/placeholder.svg") }}',
-                description: 'Wheat is a cereal grain that is a worldwide staple food. It is used to make flour for bread, pasta, and other food products.',
-                temperature: '15-20°C',
-                water: 'Moderate',
-                sunlight: 'Full sun'
-            },
-            {
-                id: 3,
-                name: 'Rice',
-                category: 'grains',
-                image: '{{ url_for("static", filename="images/placeholder.svg") }}',
-                description: 'Rice is the seed of the grass species Oryza sativa or Oryza glaberrima. It is the most widely consumed staple food for a large part of the world\'s human population.',
-                temperature: '20-35°C',
-                water: 'High',
-                sunlight: 'Full sun to partial shade'
-            },
-            {
-                id: 4,
-                name: 'Potato',
-                category: 'vegetables',
-                image: '{{ url_for("static", filename="images/placeholder.svg") }}',
-                description: 'Potatoes are starchy tubers that are a staple food in many parts of the world. They are rich in carbohydrates and vitamin C.',
-                temperature: '15-20°C',
-                water: 'Regular watering',
-                sunlight: 'Full sun'
-            },
-            {
-                id: 5,
-                name: 'Corn',
-                category: 'grains',
-                image: '{{ url_for("static", filename="images/placeholder.svg") }}',
-                description: 'Corn, also known as maize, is a cereal grain first domesticated by indigenous peoples in southern Mexico about 10,000 years ago.',
-                temperature: '21-30°C',
-                water: 'Moderate to high',
-                sunlight: 'Full sun'
-            },
-            {
-                id: 6,
-                name: 'Soybean',
-                category: 'legumes',
-                image: '{{ url_for("static", filename="images/placeholder.svg") }}',
-                description: 'Soybeans are a species of legume native to East Asia, widely grown for their edible bean which has numerous uses.',
-                temperature: '20-30°C',
-                water: 'Moderate',
-                sunlight: 'Full sun'
-            }
-        ];
-
-        // DOM Elements
-        const cropGrid = document.getElementById('cropGrid');
-        const modal = document.getElementById('cropModal');
-        const modalCropName = document.getElementById('modalCropName');
-        const modalCropImage = document.getElementById('modalCropImage');
-        const modalCropDescription = document.getElementById('modalCropDescription');
-        const modalCropTemp = document.getElementById('modalCropTemp');
-        const modalCropWater = document.getElementById('modalCropWater');
-        const modalCropSun = document.getElementById('modalCropSun');
-        const selectCropBtn = document.getElementById('selectCropBtn');
-        const closeModal = document.querySelector('.close-modal');
-        const closeModalBtns = document.querySelectorAll('[data-close-modal]');
-
-        // Display crops in grid
-        function displayCrops() {
-            cropGrid.innerHTML = '';
-            crops.forEach(crop => {
-                const cropCard = document.createElement('div');
-                cropCard.className = 'crop-card';
-                cropCard.dataset.category = crop.category;
-                cropCard.innerHTML = `
-                    <div class="crop-card-inner">
-                        <div class="crop-card-front">
-                            <div class="crop-image-container">
-                                <img src="${crop.image}" alt="${crop.name}" onerror="this.onerror=null;this.src=window.location.origin + '/static/images/placeholder.svg';">
-                            </div>
-                            <div class="crop-info">
-                                <h3>${crop.name}</h3>
-                                <div class="crop-stats">
-                                    <span><i class="fas fa-temperature-high"></i> ${crop.temperature}</span>
-                                    <span><i class="fas fa-tint"></i> ${crop.water}</span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="crop-actions">
-                            <button class="btn-details" data-crop-id="${crop.id}">
-                                <i class="fas fa-info-circle"></i> Details
-                            </button>
-                            <a href="{{ url_for('disease_form') }}?crop=${encodeURIComponent(crop.name.toLowerCase())}" class="btn-select" style="background: #4CAF50; color: white; text-decoration: none;">
-                                <i class="fas fa-check-circle"></i> Select
-                            </a>
-                        </div>
-                    </div>
-                `;
-                cropGrid.appendChild(cropCard);
-            });
-
-            // Add event listeners to detail buttons after all cards are created
-            document.querySelectorAll('.btn-details').forEach(btn => {
-                btn.addEventListener('click', (e) => {
-                    const cropId = parseInt(btn.dataset.cropId);
-                    const crop = crops.find(c => c.id === cropId);
-                    if (crop) {
-                        openModal(crop);
-                    }
-                });
-            });
-        }
-
-        // Open modal with crop details
-        function openModal(crop) {
-            modalCropName.textContent = crop.name;
-            modalCropImage.src = crop.image;
-            modalCropImage.alt = crop.name;
-            modalCropDescription.textContent = crop.description;
-            modalCropTemp.textContent = crop.temperature;
-            modalCropWater.textContent = crop.water;
-            modalCropSun.textContent = crop.sunlight;
-            selectCropBtn.href = `{{ url_for('disease_form') }}?crop=${encodeURIComponent(crop.name.toLowerCase())}`;
-            modal.style.display = 'flex';
-            document.body.style.overflow = 'hidden';
-        }
-
-        // Close modal
-        function closeModalFunc() {
-            modal.style.display = 'none';
-            document.body.style.overflow = 'auto';
-        }
-
-        // Event Listeners
-        document.addEventListener('DOMContentLoaded', () => {
-            displayCrops();
-            
-            // Close modal when clicking outside content
-            modal.addEventListener('click', (e) => {
-                if (e.target === modal) {
-                    closeModalFunc();
-                }
-            });
-
-            // Close modal with close button
-            closeModal.addEventListener('click', closeModalFunc);
-            
-            // Close modal with any close button
-            closeModalBtns.forEach(btn => {
-                btn.addEventListener('click', closeModalFunc);
-            });
-
-            // Mobile menu toggle
-            const hamburger = document.querySelector('.hamburger');
-            const navLinks = document.querySelector('.nav-links');
-            
-            if (hamburger) {
-                hamburger.addEventListener('click', () => {
-                    hamburger.classList.toggle('active');
-                    navLinks.classList.toggle('active');
-                });
-            }
-
-            // Smooth scrolling for anchor links
-            document.querySelectorAll('a[href^="#"]').forEach(anchor => {
-                anchor.addEventListener('click', function(e) {
-                    e.preventDefault();
-                    const targetId = this.getAttribute('href');
-                    if (targetId === '#') return;
-                    
-                    const targetElement = document.querySelector(targetId);
-                    if (targetElement) {
-                        window.scrollTo({
-                            top: targetElement.offsetTop - 80,
-                            behavior: 'smooth'
-                        });
-                        
-                        // Close mobile menu if open
-                        if (hamburger && hamburger.classList.contains('active')) {
-                            hamburger.classList.remove('active');
-                            navLinks.classList.remove('active');
-                        }
-                    }
-                });
             });
         });
 
@@ -1765,10 +1600,6 @@
         function submitContactForm(event) {
             event.preventDefault();
             
-            // Here you would typically send the form data to your server
-            // For now, we'll just show the success message
-            
-            // Show success message
             Swal.fire({
                 title: 'Message Sent Successfully!',
                 text: 'Thank you for contacting us. We have received your message and will get back to you as soon as possible.',
@@ -1781,7 +1612,6 @@
                     confirmButton: 'sweet-alert-button'
                 }
             }).then((result) => {
-                // Reset form after submission
                 if (result.isConfirmed) {
                     document.getElementById('contactForm').reset();
                 }
